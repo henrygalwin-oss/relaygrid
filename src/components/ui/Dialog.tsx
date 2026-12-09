@@ -110,7 +110,7 @@ export function Dialog({
                 : { type: "spring", stiffness: 420, damping: 32 }
             }
             className={cn(
-              "panel-surface relative z-10 w-full max-w-lg rounded-md p-5",
+              "panel-surface relative z-10 max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-md p-5",
               className
             )}
           >

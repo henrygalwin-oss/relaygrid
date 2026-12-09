@@ -61,7 +61,7 @@ export function DriverView() {
       : dispatch.status.replace("_", " ");
 
   return (
-    <main className="h-full w-full overflow-y-auto bg-[#090B0E] px-4 py-5">
+    <main className="h-full w-full overflow-x-hidden overflow-y-auto bg-[#090B0E] px-4 py-5">
       <div className="mx-auto flex w-full max-w-md flex-col gap-4 pb-8">
         {/* Status Banner */}
         <section
@@ -175,13 +175,13 @@ export function DriverView() {
         </div>
 
         {/* Secondary Field Progress Actions */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <Button
             variant="secondary"
             size="lg"
             disabled={handoffDone || delivered}
             onClick={() => setHandoffDone(true)}
-            className="border-2 border-[#2E3646]"
+            className="min-h-[56px] w-full border-2 border-[#2E3646] text-base"
           >
             {handoffDone ? "Handoff Logged" : "Mark Handoff Complete"}
           </Button>
@@ -190,7 +190,7 @@ export function DriverView() {
             size="lg"
             disabled={delivered}
             onClick={() => void handleMarkDelivered(dispatch.id)}
-            className="border-2 border-[#30A46C] text-base text-[#F8FAFC]"
+            className="min-h-[56px] w-full border-2 border-[#30A46C] text-base text-[#F8FAFC]"
           >
             {delivered ? "Delivered" : "Mark Delivered"}
           </Button>

@@ -362,8 +362,17 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function SwarmProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(swarmReducer, INITIAL_STATE);
+export function SwarmProvider({
+  children,
+  initialState,
+}: {
+  children?: ReactNode;
+  initialState?: Partial<SwarmState>;
+}) {
+  const [state, dispatch] = useReducer(
+    swarmReducer,
+    initialState ? { ...INITIAL_STATE, ...initialState } : INITIAL_STATE
+  );
   const runCounterRef = useRef(0);
 
   const roleRef = useRef<UserRole>(state.role);

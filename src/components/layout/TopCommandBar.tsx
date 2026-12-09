@@ -86,11 +86,11 @@ export function TopCommandBar({ onOpenOnboard }: TopCommandBarProps) {
             }
       }
       transition={{ duration: 0.9, ease: "easeInOut" }}
-      className="panel-highlight flex h-[56px] w-full items-center justify-between gap-3 border-b bg-[var(--panel)] px-3.5"
+      className="panel-highlight flex h-[56px] w-full items-center justify-between gap-2 overflow-x-hidden border-b bg-[var(--panel)] px-2.5 sm:gap-3 sm:px-3.5"
     >
       {/* Left: Brand & Live Status */}
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <svg
             width="18"
             height="18"
@@ -201,7 +201,7 @@ export function TopCommandBar({ onOpenOnboard }: TopCommandBarProps) {
       </div>
 
       {/* Right: Controls */}
-      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap sm:gap-2">
         {state.role === "COMMAND" ? (
           <>
             <select
@@ -230,7 +230,7 @@ export function TopCommandBar({ onOpenOnboard }: TopCommandBarProps) {
               onClick={() => void runSwarm()}
               aria-label="Trigger Flash Flood simulation"
               title="Simulate Musi River flash flood and execute 4-agent swarm"
-              className="shrink-0 whitespace-nowrap"
+              className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5"
             >
               {state.running ? (
                 <Loader2
@@ -243,7 +243,12 @@ export function TopCommandBar({ onOpenOnboard }: TopCommandBarProps) {
                   strokeWidth={1.5}
                 />
               )}
-              <span>{state.running ? "Running..." : "Trigger Flash Flood"}</span>
+              <span className="sm:hidden">
+                {state.running ? "..." : "Flood"}
+              </span>
+              <span className="hidden sm:inline">
+                {state.running ? "Running..." : "Trigger Flash Flood"}
+              </span>
             </Button>
 
             {state.floodActive && !state.running ? (
@@ -265,10 +270,10 @@ export function TopCommandBar({ onOpenOnboard }: TopCommandBarProps) {
               onClick={onOpenOnboard}
               aria-label="Onboard new civic supplier"
               title="Register a verified pharmacy, water depot, or wholesale supplier"
-              className="shrink-0 whitespace-nowrap"
+              className="shrink-0 whitespace-nowrap px-2 sm:px-3.5"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              <span>Supplier</span>
+              <span className="hidden sm:inline">Supplier</span>
             </Button>
           </>
         ) : null}
