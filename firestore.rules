@@ -1,0 +1,215 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — RelayGrid (Hyderabad Flood Relief Mesh)
+// ===============================================================
+//
+// All privileged writes (dispatches, auditLogs, vehicles, shelters,
+// system state, and supplier stock mutations) are performed
+// server-side via the Firebase Admin SDK, which bypasses these rules.
+//
+// Custom Auth Claims:
+//   - request.auth.token.role: 'COMMAND' | 'DRIVER'
+//
+// Collection: suppliers
+// Document ID: {supplierId} (matches data.id)
+// Fields:
+//   - id: string (required, 1..64 chars, must equal supplierId, immutable)
+//   - name: string (required, 2..80 chars)
+//   - type: string (required, enum: 'PHARMACY' | 'WATER_DEPOT' | 'KIRANA_WHOLESALE')
+//   - location: map (required, strict keys: lat [17.0..17.8], lng [78.1..78.9])
+//   - stock: map (required, strict keys: water_litres, medicine_kits, dry_ration_packs; each int 0..100000)
+//   - verified: bool (required)
+//   - onboardedAt: string (required, ISO-8601 datetime string, <= 40 chars)
+//   - phone: string (optional, 6..30 chars)
+//
+// Collection: shelters
+// Document ID: {shelterId}
+// Fields:
+//   - id: string, name: string, location: {lat, lng}, capacity: int,
+//     occupancy: int, needs: {water_litres, medicine_kits, dry_ration_packs}
+//   (Read-only for authenticated clients; writes server-side only)
+//
+// Collection: vehicles
+// Document ID: {vehicleId}
+// Fields:
+//   - id: string, callsign: string, class: 'HEAVY_TRUCK' | 'HIGH_CLEARANCE' | 'BOAT',
+//     status: 'AVAILABLE' | 'ASSIGNED' | 'OFFLINE', location: {lat, lng}, driverId: string
+//   (Read-only for authenticated clients; writes server-side only)
+//
+// Collection: dispatches
+// Document ID: {dispatchId}
+// Fields:
+//   - id: string, status: string, vehicleId: string, driverId: string,
+//     supplierId: string, shelterId: string, manifest: list, plan: map,
+//     mapsLinks: map, summary: string, note: string (optional), createdAt: string
+//   (Readable by COMMAND or assigned driverId; writes server-side only)
+//
+// Collection: auditLogs
+// Document ID: {auditLogId}
+// Fields:
+//   - id: string, dispatchId: string, agent: string, decision: string,
+//     why: list<string>, inputsHash: string, usedFallback: bool, createdAt: string
+//   (Readable by COMMAND only; writes server-side only)
+//
+// Collection: system
+// Document IDs: 'flood', 'hazard'
+//   - flood: { active: bool, updatedAt: string, updatedBy?: string }
+//   - hazard: { id: string, source: string, severity: string, rainfallMmHr: number,
+//               windKmh: number, tempC: number, polygon: map, geojson: map,
+//               generatedAt: string, rationale: string }
+//   (Read-only for authenticated clients; writes server-side only)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isCommand() {
+      return isAuthenticated() &&
+             request.auth.token.get('role', '') == 'COMMAND';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 20 &&
+             dateStr.size() <= 40 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    function isValidHyderabadLocation(loc) {
+      return loc is map &&
+             loc.keys().hasAll(['lat', 'lng']) &&
+             loc.keys().hasOnly(['lat', 'lng']) &&
+             (loc.lat is float || loc.lat is int) &&
+             loc.lat >= 17.0 && loc.lat <= 17.8 &&
+             (loc.lng is float || loc.lng is int) &&
+             loc.lng >= 78.1 && loc.lng <= 78.9;
+    }
+
+    function isValidStock(stock) {
+      return stock is map &&
+             stock.keys().hasAll(['water_litres', 'medicine_kits', 'dry_ration_packs']) &&
+             stock.keys().hasOnly(['water_litres', 'medicine_kits', 'dry_ration_packs']) &&
+             stock.water_litres is int &&
+             stock.water_litres >= 0 && stock.water_litres <= 100000 &&
+             stock.medicine_kits is int &&
+             stock.medicine_kits >= 0 && stock.medicine_kits <= 100000 &&
+             stock.dry_ration_packs is int &&
+             stock.dry_ration_packs >= 0 && stock.dry_ration_packs <= 100000;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidSupplier(data, supplierId) {
+      return hasRequiredFields(data, [
+               'id',
+               'name',
+               'type',
+               'location',
+               'stock',
+               'verified',
+               'onboardedAt'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id',
+               'name',
+               'type',
+               'location',
+               'stock',
+               'verified',
+               'onboardedAt',
+               'phone'
+             ]) &&
+             data.id is string &&
+             data.id == supplierId &&
+             data.id.size() >= 1 && data.id.size() <= 64 &&
+             data.name is string &&
+             data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.type is string &&
+             data.type in ['PHARMACY', 'WATER_DEPOT', 'KIRANA_WHOLESALE'] &&
+             isValidHyderabadLocation(data.location) &&
+             isValidStock(data.stock) &&
+             data.verified is bool &&
+             isValidDateString(data.onboardedAt) &&
+             isValidOptionalString(data, 'phone', 6, 30);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Suppliers: authenticated read; COMMAND-only create with strict schema validation;
+    // updates and deletes are denied from clients (stock mutations happen server-side).
+    match /suppliers/{supplierId} {
+      allow read: if isAuthenticated();
+      allow create: if isCommand() && isValidSupplier(request.resource.data, supplierId);
+      allow update, delete: if false;
+    }
+
+    // Shelters: authenticated read; all client writes denied.
+    match /shelters/{shelterId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if false;
+    }
+
+    // Vehicles: authenticated read; all client writes denied.
+    match /vehicles/{vehicleId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if false;
+    }
+
+    // Dispatches: readable by COMMAND or the assigned driver; all client writes denied.
+    match /dispatches/{dispatchId} {
+      allow read: if isAuthenticated() &&
+                     (isCommand() || resource.data.driverId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Audit Logs: readable by COMMAND only; all client writes denied.
+    match /auditLogs/{auditLogId} {
+      allow read: if isCommand();
+      allow create, update, delete: if false;
+    }
+
+    // System state (flood, hazard): authenticated read; all client writes denied.
+    match /system/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if false;
+    }
+
+    // Default deny-all fallback for any other path or subcollection.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
