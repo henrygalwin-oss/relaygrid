@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, FileSpreadsheet, Map as MapIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { DriverView } from "@/components/driver/DriverView";
 import { DispatchInspector } from "@/components/inspector/DispatchInspector";
 import { LeftRail } from "@/components/layout/LeftRail";
@@ -15,6 +15,30 @@ import { cn } from "@/lib/utils";
 type MobileTab = "FEED" | "MAP" | "DISPATCH";
 
 const SS_MOBILE_TAB = "relaygrid.mobileTab";
+const tabListeners = new Set<() => void>();
+
+function subscribeMobileTab(listener: () => void): () => void {
+  tabListeners.add(listener);
+  return () => {
+    tabListeners.delete(listener);
+  };
+}
+
+function getMobileTabSnapshot(): MobileTab {
+  try {
+    const saved = window.sessionStorage.getItem(SS_MOBILE_TAB);
+    if (saved === "FEED" || saved === "MAP" || saved === "DISPATCH") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return "MAP";
+}
+
+function getMobileTabServerSnapshot(): MobileTab {
+  return "MAP";
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -32,25 +56,20 @@ export function CommandWorkspace() {
     useSwarm();
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<MobileTab>("MAP");
-
-  useEffect(() => {
-    try {
-      const saved = window.sessionStorage.getItem(SS_MOBILE_TAB);
-      if (saved === "FEED" || saved === "MAP" || saved === "DISPATCH") {
-        setMobileTab(saved);
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }, []);
+  const mobileTab = useSyncExternalStore(
+    subscribeMobileTab,
+    getMobileTabSnapshot,
+    getMobileTabServerSnapshot
+  );
 
   const handleSelectMobileTab = (tab: MobileTab) => {
-    setMobileTab(tab);
     try {
       window.sessionStorage.setItem(SS_MOBILE_TAB, tab);
     } catch {
       // Ignore
+    }
+    for (const listener of tabListeners) {
+      listener();
     }
   };
 

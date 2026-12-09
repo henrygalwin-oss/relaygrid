@@ -6,6 +6,7 @@ import {
   resetSwarmRunGuards,
 } from "@/app/api/swarm/run/handler";
 import { HYDERABAD_FLASH_FLOOD_POLYGON } from "@/lib/constants";
+import { parseCommanderPrompt } from "@/lib/scenarios";
 import {
   DispatchSchema,
   HazardSchema,
@@ -14,6 +15,7 @@ import {
   SupplierInputSchema,
   toGeoJSON,
 } from "@/schemas";
+import { handle } from "@/services/auth.server";
 import { haversineKm, pointInPolygon } from "@/services/geometry";
 import { clearLlmCache } from "@/services/llm.server";
 import { canTransition } from "@/services/rbac";
@@ -244,5 +246,86 @@ describe("RelayGrid Swarm & Security Suite", () => {
     expect(cleaned.toLowerCase()).not.toContain("api key");
     expect(cleaned).toContain("[removed]");
     expect(cleaned.length).toBeLessThanOrEqual(200);
+  });
+
+  it("parses natural-language commander directives into shelter and needs", () => {
+    const amberpet = parseCommanderPrompt(
+      "Send 400L water & 30 med kits to Amberpet",
+      "shelter-chaderghat"
+    );
+    expect(amberpet.shelterId).toBe("shelter-amberpet");
+    expect(amberpet.needs).toEqual({
+      water_litres: 400,
+      medicine_kits: 30,
+    });
+
+    const malakpet = parseCommanderPrompt(
+      "Dispatch 120 ration packs and 25 medicine kits for Malakpet",
+      "shelter-chaderghat"
+    );
+    expect(malakpet.shelterId).toBe("shelter-malakpet");
+    expect(malakpet.needs).toEqual({
+      dry_ration_packs: 120,
+      medicine_kits: 25,
+    });
+  });
+
+  it("rejects out-of-range supplier coordinates and negative stock in onboarding schema", () => {
+    const outOfRangeLng = SupplierInputSchema.safeParse({
+      name: "Banjara Relief Depot",
+      type: "WATER_DEPOT",
+      location: { lat: 17.42, lng: 80.5 },
+      stock: { water_litres: 500, medicine_kits: 0, dry_ration_packs: 100 },
+    });
+    expect(outOfRangeLng.success).toBe(false);
+
+    const negativeMed = SupplierInputSchema.safeParse({
+      name: "Banjara Relief Depot",
+      type: "PHARMACY",
+      location: { lat: 17.42, lng: 78.45 },
+      stock: { water_litres: 100, medicine_kits: -10, dry_ration_packs: 50 },
+    });
+    expect(negativeMed.success).toBe(false);
+
+    const valid = SupplierInputSchema.safeParse({
+      name: "Banjara Relief Depot",
+      type: "PHARMACY",
+      location: { lat: 17.42, lng: 78.45 },
+      stock: { water_litres: 100, medicine_kits: 40, dry_ration_packs: 50 },
+    });
+    expect(valid.success).toBe(true);
+  });
+
+  it("returns clean 400 on invalid JSON or empty body without crashing", async () => {
+    const deps = createTestDeps();
+    const wrapped = handle((req) => handleRunSwarm(req, deps));
+
+    const badJsonRes = await wrapped(
+      new Request("http://localhost/api/swarm/run", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-relaygrid-role": "COMMAND",
+        },
+        body: "{not-valid-json",
+      })
+    );
+    expect(badJsonRes.status).toBe(400);
+    const badJson = (await badJsonRes.json()) as { error: string };
+    expect(badJson.error).toBe("INVALID_JSON");
+
+    const emptyRes = await wrapped(
+      new Request("http://localhost/api/swarm/run", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-relaygrid-role": "COMMAND",
+        },
+        body: "",
+      })
+    );
+    expect(emptyRes.status).toBe(400);
+    const emptyJson = (await emptyRes.json()) as { error: string };
+    expect(emptyJson.error).toBe("INVALID_JSON");
   });
 });

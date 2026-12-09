@@ -1,7 +1,7 @@
 "use client";
 
 import { Crosshair } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useSwarm } from "@/components/providers/SwarmProvider";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -37,20 +37,35 @@ export function OnboardSupplierModal({
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // When user clicks map in pickMode, populate lat/lng automatically
-  useEffect(() => {
-    if (state.pickedCoord) {
-      setLat(state.pickedCoord.lat.toFixed(4));
-      setLng(state.pickedCoord.lng.toFixed(4));
-      setPickedCoord(null);
-    }
-  }, [state.pickedCoord, setPickedCoord]);
+  const displayedLat = state.pickedCoord
+    ? state.pickedCoord.lat.toFixed(4)
+    : lat;
+  const displayedLng = state.pickedCoord
+    ? state.pickedCoord.lng.toFixed(4)
+    : lng;
 
   // Hide dialog temporarily while picking on the map
   const dialogVisible = open && !state.pickMode;
 
+  const handleLatChange = (value: string) => {
+    if (state.pickedCoord) {
+      setLng(state.pickedCoord.lng.toFixed(4));
+      setPickedCoord(null);
+    }
+    setLat(value);
+  };
+
+  const handleLngChange = (value: string) => {
+    if (state.pickedCoord) {
+      setLat(state.pickedCoord.lat.toFixed(4));
+      setPickedCoord(null);
+    }
+    setLng(value);
+  };
+
   const handleClose = () => {
     setPickMode(false);
+    setPickedCoord(null);
     setFieldErrors({});
     setServerError(null);
     onClose();
@@ -65,8 +80,8 @@ export function OnboardSupplierModal({
       name,
       type,
       location: {
-        lat: Number(lat),
-        lng: Number(lng),
+        lat: Number(displayedLat),
+        lng: Number(displayedLng),
       },
       stock: {
         water_litres: Math.max(0, Math.floor(Number(water) || 0)),
@@ -161,8 +176,8 @@ export function OnboardSupplierModal({
                 aria-label="Latitude"
                 type="number"
                 step="0.0001"
-                value={lat}
-                onChange={(e) => setLat(e.target.value)}
+                value={displayedLat}
+                onChange={(e) => handleLatChange(e.target.value)}
                 aria-describedby={
                   fieldErrors["location.lat"] ? "err-lat" : undefined
                 }
@@ -179,8 +194,8 @@ export function OnboardSupplierModal({
                 aria-label="Longitude"
                 type="number"
                 step="0.0001"
-                value={lng}
-                onChange={(e) => setLng(e.target.value)}
+                value={displayedLng}
+                onChange={(e) => handleLngChange(e.target.value)}
                 aria-describedby={
                   fieldErrors["location.lng"] ? "err-lng" : undefined
                 }

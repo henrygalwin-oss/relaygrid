@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import { Fragment } from "react";
 import { useSwarm } from "@/components/providers/SwarmProvider";
 import type { AgentName } from "@/schemas";
 import { cn } from "@/lib/utils";
@@ -45,7 +46,7 @@ export function PipelineStepper() {
           const lineComplete = isDone || isFallback;
 
           return (
-            <div key={stage.agent} className="contents">
+            <Fragment key={stage.agent}>
               <li
                 aria-current={isRunning ? "step" : undefined}
                 className="flex flex-col items-center gap-1.5"
@@ -89,9 +90,9 @@ export function PipelineStepper() {
               </li>
 
               {idx < STAGES.length - 1 ? (
-                <div
+                <li
                   aria-hidden="true"
-                  className="relative mx-1.5 mb-5 h-[1px] w-full overflow-hidden bg-white/[0.08]"
+                  className="relative mx-1.5 mb-5 h-[1px] w-full list-none overflow-hidden bg-white/[0.08]"
                 >
                   <motion.div
                     className={cn(
@@ -105,9 +106,9 @@ export function PipelineStepper() {
                       ease: "easeOut",
                     }}
                   />
-                </div>
+                </li>
               ) : null}
-            </div>
+            </Fragment>
           );
         })}
       </ol>
