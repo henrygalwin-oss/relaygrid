@@ -1,39 +1,40 @@
 import { NextResponse } from "next/server";
 import { SwarmStateResponseSchema } from "@/schemas/api";
 import { handle, requireRole } from "@/services/auth.server";
-import { getStore } from "@/services/store";
+import { MemoryStore } from "@/services/memoryStore";
+import { getStateSnapshot, getStore } from "@/services/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const GET = handle(async (req: Request): Promise<Response> => {
   const session = await requireRole(req, ["COMMAND", "DRIVER"]);
-  const store = getStore();
-  const [hazard, suppliers, shelters, vehicles, dispatches, audit, flood] =
-    await Promise.all([
-      store.getLatestHazard(),
-      store.listSuppliers(),
-      store.listShelters(),
-      store.listVehicles(),
-      store.listDispatches(),
-      store.listAudit(),
-      store.getFloodState(),
-    ]);
+
+  let snapshot;
+  try {
+    snapshot = await getStateSnapshot(getStore());
+  } catch (err: unknown) {
+    console.error(
+      "[RelayGrid /api/swarm/state] Store read failed; falling back to fresh MemoryStore:",
+      err
+    );
+    snapshot = await getStateSnapshot(new MemoryStore());
+  }
 
   if (session.role === "DRIVER") {
     const ownDispatches =
       session.mode === "DEMO"
-        ? dispatches.slice(0, 1)
-        : dispatches.filter((d) => d.driverId === session.uid);
+        ? snapshot.dispatches.slice(0, 1)
+        : snapshot.dispatches.filter((d) => d.driverId === session.uid);
 
-    const sanitizedSuppliers = suppliers.map((s) => {
+    const sanitizedSuppliers = snapshot.suppliers.map((s) => {
       const copy = { ...s };
       delete copy.phone;
       return copy;
     });
 
     const allowedDispatchIds = new Set(ownDispatches.map((d) => d.id));
-    const filteredAudit = audit
+    const filteredAudit = snapshot.audit
       .filter((a) => allowedDispatchIds.has(a.dispatchId))
       .map((a) => ({
         ...a,
@@ -41,26 +42,32 @@ export const GET = handle(async (req: Request): Promise<Response> => {
       }));
 
     const payload = SwarmStateResponseSchema.parse({
-      hazard,
+      hazard: snapshot.hazard,
       suppliers: sanitizedSuppliers,
-      shelters,
-      vehicles,
+      shelters: snapshot.shelters,
+      vehicles: snapshot.vehicles,
       dispatches: ownDispatches,
       audit: filteredAudit,
-      flood,
+      flood: snapshot.flood,
     });
-    return NextResponse.json(payload, { status: 200 });
+    return NextResponse.json(
+      { ...payload, floodActive: snapshot.floodActive, mode: snapshot.mode },
+      { status: 200 }
+    );
   }
 
   const payload = SwarmStateResponseSchema.parse({
-    hazard,
-    suppliers,
-    shelters,
-    vehicles,
-    dispatches,
-    audit,
-    flood,
+    hazard: snapshot.hazard,
+    suppliers: snapshot.suppliers,
+    shelters: snapshot.shelters,
+    vehicles: snapshot.vehicles,
+    dispatches: snapshot.dispatches,
+    audit: snapshot.audit,
+    flood: snapshot.flood,
   });
 
-  return NextResponse.json(payload, { status: 200 });
+  return NextResponse.json(
+    { ...payload, floodActive: snapshot.floodActive, mode: snapshot.mode },
+    { status: 200 }
+  );
 });

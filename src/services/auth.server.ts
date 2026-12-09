@@ -1,7 +1,5 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import type { z } from "zod";
 import { RoleSchema, type Role } from "./rbac";
 
@@ -44,17 +42,42 @@ export class HttpError extends Error {
 
 export const MAX_BODY_BYTES = 16 * 1024;
 
-function isFirebaseAdminConfigured(): boolean {
+function nonEmpty(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : null;
+}
+
+export function getFirebaseAdminEnv(): {
+  projectId: string | null;
+  clientEmail: string | null;
+  privateKey: string | null;
+  googleAppCreds: string | null;
+} {
+  return {
+    projectId: nonEmpty(
+      process.env.FIREBASE_ADMIN_PROJECT_ID ?? process.env.FIREBASE_PROJECT_ID
+    ),
+    clientEmail: nonEmpty(
+      process.env.FIREBASE_ADMIN_CLIENT_EMAIL ??
+        process.env.FIREBASE_CLIENT_EMAIL
+    ),
+    privateKey: nonEmpty(
+      process.env.FIREBASE_ADMIN_PRIVATE_KEY ?? process.env.FIREBASE_PRIVATE_KEY
+    ),
+    googleAppCreds: nonEmpty(process.env.GOOGLE_APPLICATION_CREDENTIALS),
+  };
+}
+
+export function isFirebaseAdminConfigured(): boolean {
+  const env = getFirebaseAdminEnv();
   return Boolean(
-    process.env.FIREBASE_ADMIN_PROJECT_ID &&
-      process.env.FIREBASE_ADMIN_CLIENT_EMAIL &&
-      process.env.FIREBASE_ADMIN_PRIVATE_KEY
+    (env.projectId && env.clientEmail && env.privateKey) || env.googleAppCreds
   );
 }
 
-function isDemoModeAllowed(): boolean {
+export function isDemoModeAllowed(): boolean {
   if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return true;
-  // Allow demo mode when no Firebase Admin credentials are configured (zero-env local demo)
+  // Allow demo mode even in NODE_ENV=production whenever Firebase Admin is not configured
   return !isFirebaseAdminConfigured();
 }
 
@@ -67,17 +90,25 @@ export async function getSession(req: Request): Promise<Session | null> {
     const token = authHeader.slice("Bearer ".length).trim();
     if (!token) return null;
     try {
+      const [{ applicationDefault, cert, getApps, initializeApp }, { getAuth }] =
+        await Promise.all([
+          import("firebase-admin/app"),
+          import("firebase-admin/auth"),
+        ]);
+
       if (getApps().length === 0) {
-        initializeApp({
-          credential: cert({
-            projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
-            clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
-            privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(
-              /\\n/g,
-              "\n"
-            ),
-          }),
-        });
+        const env = getFirebaseAdminEnv();
+        if (env.projectId && env.clientEmail && env.privateKey) {
+          initializeApp({
+            credential: cert({
+              projectId: env.projectId,
+              clientEmail: env.clientEmail,
+              privateKey: env.privateKey.replace(/\\n/g, "\n"),
+            }),
+          });
+        } else {
+          initializeApp({ credential: applicationDefault() });
+        }
       }
       const decoded = await getAuth().verifyIdToken(token);
       const parsedRole = RoleSchema.safeParse(decoded["role"]);
@@ -86,7 +117,8 @@ export async function getSession(req: Request): Promise<Session | null> {
         uid: decoded.uid,
         mode: "FIREBASE",
       };
-    } catch {
+    } catch (err: unknown) {
+      console.error("[RelayGrid Auth] Firebase token verification failed:", err);
       return null;
     }
   }
@@ -200,6 +232,7 @@ export function handle(
           { status: err.status, headers }
         );
       }
+      console.error("[RelayGrid API] Unhandled route error:", err);
       return NextResponse.json(
         { error: "INTERNAL_ERROR", message: "Unexpected server error" },
         { status: 500 }

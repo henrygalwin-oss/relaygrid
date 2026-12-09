@@ -10,7 +10,7 @@ import {
   validationErrorResponse,
 } from "@/services/auth.server";
 import { createLimiter } from "@/services/rateLimit";
-import { getStore } from "@/services/store";
+import { getStateSnapshot, getStore } from "@/services/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,6 +65,19 @@ export const POST = handle(async (req: Request): Promise<Response> => {
     onboardedAt: now.toISOString(),
   });
 
-  const saved = await getStore().upsertSupplier(supplier);
-  return NextResponse.json({ supplier: saved }, { status: 201 });
+  const store = getStore();
+  const saved = await store.upsertSupplier(supplier);
+  const snapshot = await getStateSnapshot(store);
+
+  return NextResponse.json(
+    {
+      supplier: saved,
+      suppliers: snapshot.suppliers,
+      dispatches: snapshot.dispatches,
+      hazard: snapshot.hazard,
+      floodActive: snapshot.floodActive,
+      mode: snapshot.mode,
+    },
+    { status: 201 }
+  );
 });

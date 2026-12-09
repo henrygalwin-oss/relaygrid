@@ -1,5 +1,5 @@
 import "server-only";
-import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import type { FloodState } from "@/schemas/api";
 import { FloodStateSchema } from "@/schemas/api";
@@ -20,18 +20,30 @@ const SUPPLIER_CACHE_TTL_MS = 30_000;
 
 function getAdminDb(): Firestore {
   if (getApps().length === 0) {
-    const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
-    const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-    const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(
-      /\\n/g,
-      "\n"
-    );
-    if (!projectId || !clientEmail || !privateKey) {
+    const projectId = (
+      process.env.FIREBASE_ADMIN_PROJECT_ID ?? process.env.FIREBASE_PROJECT_ID
+    )?.trim();
+    const clientEmail = (
+      process.env.FIREBASE_ADMIN_CLIENT_EMAIL ??
+      process.env.FIREBASE_CLIENT_EMAIL
+    )?.trim();
+    const privateKey = (
+      process.env.FIREBASE_ADMIN_PRIVATE_KEY ?? process.env.FIREBASE_PRIVATE_KEY
+    )
+      ?.trim()
+      .replace(/\\n/g, "\n");
+
+    if (projectId && clientEmail && privateKey) {
+      initializeApp({
+        credential: cert({ projectId, clientEmail, privateKey }),
+      });
+    } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
+      initializeApp({
+        credential: applicationDefault(),
+      });
+    } else {
       throw new Error("Missing Firebase Admin credentials");
     }
-    initializeApp({
-      credential: cert({ projectId, clientEmail, privateKey }),
-    });
   }
   return getFirestore();
 }

@@ -137,6 +137,8 @@ type Action =
       dispatch: Dispatch;
       audit: AuditLog;
       degraded: boolean;
+      suppliers?: Supplier[];
+      vehicles?: Vehicle[];
     }
   | { type: "ABORT_RUN" }
   | { type: "RESET_RUN" }
@@ -159,26 +161,49 @@ function swarmReducer(state: SwarmState, action: Action): SwarmState {
     case "SET_HIGH_CONTRAST":
       return { ...state, highContrast: action.value };
     case "HYDRATE_SERVER": {
+      // On serverless deployments (e.g., Vercel), a cold-start poll may hit a fresh
+      // MemoryStore instance. Preserve active client demo state if server returns empty.
+      const serverHasDispatches = action.payload.dispatches.length > 0;
+      const mergedDispatches = serverHasDispatches
+        ? action.payload.dispatches
+        : state.dispatches;
+      const mergedAudit =
+        action.payload.audit.length > 0 ? action.payload.audit : state.audit;
+      const mergedHazard =
+        state.running || (!action.payload.hazard && state.floodActive)
+          ? state.hazard
+          : action.payload.hazard;
+      const mergedFlood =
+        state.running || (!action.payload.floodActive && state.dispatches.length > 0 && !serverHasDispatches)
+          ? state.floodActive
+          : action.payload.floodActive;
+
       const nextSelected =
-        state.selectedDispatchId ??
-        action.payload.dispatches[0]?.id ??
-        null;
-      const nextShelter =
-        action.payload.shelters.some((s) => s.id === state.selectedShelterId)
-          ? state.selectedShelterId
-          : (action.payload.shelters[0]?.id ?? state.selectedShelterId);
+        state.selectedDispatchId ?? mergedDispatches[0]?.id ?? null;
+      const nextShelter = action.payload.shelters.some(
+        (s) => s.id === state.selectedShelterId
+      )
+        ? state.selectedShelterId
+        : (action.payload.shelters[0]?.id ?? state.selectedShelterId);
       return {
         ...state,
         loading: false,
-        suppliers: action.payload.suppliers,
-        shelters: action.payload.shelters,
-        vehicles: action.payload.vehicles,
-        dispatches: action.payload.dispatches,
-        audit: action.payload.audit,
-        floodActive: state.running
-          ? state.floodActive
-          : action.payload.floodActive,
-        hazard: state.running ? state.hazard : action.payload.hazard,
+        suppliers:
+          action.payload.suppliers.length > 0
+            ? action.payload.suppliers
+            : state.suppliers,
+        shelters:
+          action.payload.shelters.length > 0
+            ? action.payload.shelters
+            : state.shelters,
+        vehicles:
+          action.payload.vehicles.length > 0
+            ? action.payload.vehicles
+            : state.vehicles,
+        dispatches: mergedDispatches,
+        audit: mergedAudit,
+        floodActive: mergedFlood,
+        hazard: mergedHazard,
         selectedDispatchId: nextSelected,
         selectedShelterId: nextShelter,
       };
@@ -227,6 +252,8 @@ function swarmReducer(state: SwarmState, action: Action): SwarmState {
         degraded: action.degraded,
         dispatches: [action.dispatch, ...restDispatches],
         audit: [action.audit, ...restAudits],
+        ...(action.suppliers ? { suppliers: action.suppliers } : {}),
+        ...(action.vehicles ? { vehicles: action.vehicles } : {}),
         selectedDispatchId: action.dispatch.id,
       };
     }
@@ -551,23 +578,29 @@ export function SwarmProvider({ children }: { children: ReactNode }) {
           await sleep(stepDelay);
         }
 
+        const extra = raw as {
+          suppliers?: Supplier[];
+          vehicles?: Vehicle[];
+        };
+
         if (runCounterRef.current !== runToken) return;
         dispatch({
           type: "FINISH_RUN",
           dispatch: result.dispatch,
           audit: result.audit,
           degraded: result.degraded,
+          suppliers: extra.suppliers,
+          vehicles: extra.vehicles,
         });
         dispatch({
           type: "ANNOUNCE",
           message: `Relay plan ready: ${result.plan.mode.toLowerCase()}, ${result.plan.legs.length} legs. Pending approval.`,
         });
-        void fetchServerState();
       } catch {
         dispatch({ type: "ABORT_RUN" });
       }
     },
-    [state.selectedShelterId, state.selectedScenarioId, fetchServerState, apiFetch]
+    [state.selectedShelterId, state.selectedScenarioId, apiFetch]
   );
 
   const resetSwarm = useCallback(async () => {
@@ -579,11 +612,10 @@ export function SwarmProvider({ children }: { children: ReactNode }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ active: false }),
       });
-      void fetchServerState();
     } catch {
       // Ignore
     }
-  }, [fetchServerState, apiFetch]);
+  }, [apiFetch]);
 
   const approveDispatch = useCallback(
     async (

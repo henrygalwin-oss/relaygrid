@@ -9,7 +9,7 @@ import {
   validationErrorResponse,
 } from "@/services/auth.server";
 import { createLimiter } from "@/services/rateLimit";
-import { getStore } from "@/services/store";
+import { getStateSnapshot, getStore } from "@/services/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,11 +34,24 @@ export const POST = handle(async (req: Request): Promise<Response> => {
     return validationErrorResponse(parsed.error);
   }
 
-  const flood = await getStore().setFloodState({
+  const store = getStore();
+  const flood = await store.setFloodState({
     active: parsed.data.active,
     updatedAt: new Date().toISOString(),
     updatedBy: session.uid,
   });
 
-  return NextResponse.json({ flood }, { status: 200 });
+  const snapshot = await getStateSnapshot(store);
+
+  return NextResponse.json(
+    {
+      flood,
+      suppliers: snapshot.suppliers,
+      dispatches: snapshot.dispatches,
+      hazard: snapshot.hazard,
+      floodActive: flood.active,
+      mode: snapshot.mode,
+    },
+    { status: 200 }
+  );
 });

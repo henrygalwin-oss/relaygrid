@@ -12,7 +12,7 @@ import {
 } from "@/services/auth.server";
 import { createLimiter } from "@/services/rateLimit";
 import { canTransition } from "@/services/rbac";
-import { getStore } from "@/services/store";
+import { getStateSnapshot, getStore } from "@/services/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,6 +88,18 @@ export const POST = handle(async (req: Request): Promise<Response> => {
     createdAt: now.toISOString(),
   });
   await store.appendAudit(audit);
+  const snapshot = await getStateSnapshot(store);
 
-  return NextResponse.json({ dispatch: updated, audit }, { status: 200 });
+  return NextResponse.json(
+    {
+      dispatch: updated,
+      audit,
+      suppliers: snapshot.suppliers,
+      dispatches: snapshot.dispatches,
+      hazard: snapshot.hazard,
+      floodActive: snapshot.floodActive,
+      mode: snapshot.mode,
+    },
+    { status: 200 }
+  );
 });

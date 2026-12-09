@@ -14,6 +14,7 @@ import {
   validationErrorResponse,
 } from "@/services/auth.server";
 import { createLimiter } from "@/services/rateLimit";
+import { getStateSnapshot } from "@/services/store";
 
 const swarmLimiter = createLimiter({ maxPerMinute: 10 });
 
@@ -48,22 +49,40 @@ export async function handleRunSwarm(
     return validationErrorResponse(parsed.error);
   }
 
+  const activeDeps = deps ?? createDefaultDeps();
+
+  const buildResponse = async (result: SwarmRunResult): Promise<Response> => {
+    const snapshot = await getStateSnapshot(activeDeps.store);
+    return NextResponse.json(
+      {
+        ...result,
+        suppliers: snapshot.suppliers,
+        shelters: snapshot.shelters,
+        vehicles: snapshot.vehicles,
+        dispatches: snapshot.dispatches,
+        flood: snapshot.flood,
+        floodActive: snapshot.floodActive || parsed.data.simulate,
+        mode: snapshot.mode,
+      },
+      { status: 200 }
+    );
+  };
+
   const nowMs = Date.now();
   if (lastRunCache && nowMs - lastRunCache.atMs < DEDUP_WINDOW_MS) {
-    return NextResponse.json(lastRunCache.result, { status: 200 });
+    return buildResponse(lastRunCache.result);
   }
 
   if (inFlightRun) {
     const shared = await inFlightRun;
-    return NextResponse.json(shared, { status: 200 });
+    return buildResponse(shared);
   }
 
-  const activeDeps = deps ?? createDefaultDeps();
   inFlightRun = runSwarm(parsed.data, activeDeps);
   try {
     const result = await inFlightRun;
     lastRunCache = { result, atMs: Date.now() };
-    return NextResponse.json(result, { status: 200 });
+    return buildResponse(result);
   } finally {
     inFlightRun = null;
   }

@@ -29,20 +29,42 @@ export interface Store {
   setLatestHazard(hazard: Hazard): Promise<Hazard>;
 }
 
+export interface StoreSnapshot {
+  hazard: Hazard | null;
+  suppliers: Supplier[];
+  shelters: Shelter[];
+  vehicles: Vehicle[];
+  dispatches: Dispatch[];
+  audit: AuditLog[];
+  flood: FloodState;
+  floodActive: boolean;
+  mode: "FIRESTORE" | "DEMO_MEMORY";
+}
+
+function nonEmpty(value: string | undefined): boolean {
+  return Boolean(value && value.trim().length > 0);
+}
+
 export function isFirebaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
-      process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
-      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-      process.env.NEXT_PUBLIC_FIREBASE_APP_ID &&
-      process.env.FIREBASE_ADMIN_PROJECT_ID &&
-      process.env.FIREBASE_ADMIN_CLIENT_EMAIL &&
-      process.env.FIREBASE_ADMIN_PRIVATE_KEY
-  );
+  const hasExplicitCreds =
+    nonEmpty(
+      process.env.FIREBASE_ADMIN_PROJECT_ID ?? process.env.FIREBASE_PROJECT_ID
+    ) &&
+    nonEmpty(
+      process.env.FIREBASE_ADMIN_CLIENT_EMAIL ??
+        process.env.FIREBASE_CLIENT_EMAIL
+    ) &&
+    nonEmpty(
+      process.env.FIREBASE_ADMIN_PRIVATE_KEY ?? process.env.FIREBASE_PRIVATE_KEY
+    );
+
+  const hasAdc = nonEmpty(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+  return hasExplicitCreds || hasAdc;
 }
 
 const globalForStore = globalThis as unknown as {
   __relaygridStore?: Store;
+  __relaygridStoreMode?: "FIRESTORE" | "DEMO_MEMORY";
 };
 
 export function getStore(): Store {
@@ -52,20 +74,56 @@ export function getStore(): Store {
 
   if (isFirebaseConfigured()) {
     try {
-      // Lazy require so Vitest / demo-mode never pulls firebase-admin unless configured
+      // Lazy require so Vitest / Vercel demo-mode never pulls firebase-admin unless configured
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require("./firestoreStore") as {
         FirestoreStore: new () => Store;
       };
       const store = new mod.FirestoreStore();
       globalForStore.__relaygridStore = store;
+      globalForStore.__relaygridStoreMode = "FIRESTORE";
       return store;
-    } catch {
-      // Fallback safely to MemoryStore if Firestore init fails
+    } catch (err: unknown) {
+      console.error(
+        "[RelayGrid Store] Firestore initialization failed; falling back to MemoryStore:",
+        err
+      );
     }
   }
 
   const mem = new MemoryStore();
   globalForStore.__relaygridStore = mem;
+  globalForStore.__relaygridStoreMode = "DEMO_MEMORY";
   return mem;
+}
+
+export function getStoreMode(): "FIRESTORE" | "DEMO_MEMORY" {
+  return globalForStore.__relaygridStoreMode ?? "DEMO_MEMORY";
+}
+
+export async function getStateSnapshot(
+  store: Store = getStore()
+): Promise<StoreSnapshot> {
+  const [hazard, suppliers, shelters, vehicles, dispatches, audit, flood] =
+    await Promise.all([
+      store.getLatestHazard(),
+      store.listSuppliers(),
+      store.listShelters(),
+      store.listVehicles(),
+      store.listDispatches(),
+      store.listAudit(),
+      store.getFloodState(),
+    ]);
+
+  return {
+    hazard,
+    suppliers,
+    shelters,
+    vehicles,
+    dispatches,
+    audit,
+    flood,
+    floodActive: flood.active,
+    mode: getStoreMode(),
+  };
 }
